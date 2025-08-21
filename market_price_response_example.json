@@ -1,0 +1,21 @@
+{
+  "code": 200,
+  "msg": "SUCCESS",
+  "data": {
+    "contractCode": "GC2512",
+    "high": 3394.4,
+    "lastPrice": 3383.1,
+    "low": 3367.4,
+    "open": 3392.2,
+    "position": 326024,
+    "preClose": 3388.5,
+    "prePosition": 325871,
+    "positionDiff": 153,
+    "preSettlement": 3388.5,
+    "time": 1755778825136,
+    "volume": 51070,
+    "vwap": 3385.2,
+    "priceOffset": "1"
+  },
+  "result": true
+}
