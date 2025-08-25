@@ -17,8 +17,13 @@ except ImportError:
     raise
 
 # 配置日志
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# 使用统一日志配置
+from src.utils.logger_config import get_logger
+
+# 获取日志记录器
+logger = get_logger(__name__)
+# 已由logger_config导入
+# logger = logging.getLogger(__name__)
 
 # 定义RSA公钥
 RSA_PUBLIC_KEY = (

@@ -9,18 +9,15 @@ import threading
 from datetime import datetime
 
 # 配置日志
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("token_storage.log"),
-        logging.StreamHandler()
-    ]
-)
-logger = logging.getLogger(__name__)
+# 使用统一日志配置
+from src.utils.direct_logger import get_module_logger
+
+# 获取日志记录器
+logger = get_module_logger("token_storage")
 
 # Token存储文件路径
-TOKEN_FILE = "user_tokens.json"
+OC_TOKEN_FILE = "oc_user_tokens.json"
+BS_TOKEN_FILE = "bs_user_tokens.json"
 
 class TokenStorage:
     """Token存储类，用于在进程间共享Token信息"""
@@ -43,82 +40,185 @@ class TokenStorage:
         
         with self._lock:
             self._initialized = True
-            self.tokens = {}
+            self.oc_tokens = {}  # 开平仓模式用户token
+            self.bs_tokens = {}  # 买卖模式用户token
             self.load_tokens()
     
     def load_tokens(self):
         """从文件加载Token信息"""
+        # 加载开平仓模式用户token
         try:
-            if os.path.exists(TOKEN_FILE):
-                with open(TOKEN_FILE, 'r', encoding='utf-8') as f:
-                    self.tokens = json.load(f)
-                logger.info(f"从文件加载了 {len(self.tokens)} 个Token")
+            if os.path.exists(OC_TOKEN_FILE):
+                with open(OC_TOKEN_FILE, 'r', encoding='utf-8') as f:
+                    self.oc_tokens = json.load(f)
+                logger.info(f"从文件加载了 {len(self.oc_tokens)} 个开平仓模式用户Token")
             else:
-                logger.warning(f"Token文件 {TOKEN_FILE} 不存在")
+                logger.warning(f"开平仓模式Token文件 {OC_TOKEN_FILE} 不存在")
         except Exception as e:
-            logger.error(f"加载Token文件失败: {e}")
-    
-    def save_tokens(self):
-        """保存Token信息到文件"""
+            logger.error(f"加载开平仓模式Token文件失败: {e}")
+        
+        # 加载买卖模式用户token
         try:
-            with open(TOKEN_FILE, 'w', encoding='utf-8') as f:
-                json.dump(self.tokens, f, indent=2)
-            logger.info(f"保存了 {len(self.tokens)} 个Token到文件")
+            if os.path.exists(BS_TOKEN_FILE):
+                with open(BS_TOKEN_FILE, 'r', encoding='utf-8') as f:
+                    self.bs_tokens = json.load(f)
+                logger.info(f"从文件加载了 {len(self.bs_tokens)} 个买卖模式用户Token")
+            else:
+                logger.warning(f"买卖模式Token文件 {BS_TOKEN_FILE} 不存在")
         except Exception as e:
-            logger.error(f"保存Token文件失败: {e}")
+            logger.error(f"加载买卖模式Token文件失败: {e}")
     
-    def add_token(self, user_id, token_info):
-        """添加Token信息"""
+    def save_oc_tokens(self):
+        """保存开平仓模式Token信息到文件"""
+        try:
+            with open(OC_TOKEN_FILE, 'w', encoding='utf-8') as f:
+                json.dump(self.oc_tokens, f, indent=2)
+            logger.info(f"保存了 {len(self.oc_tokens)} 个开平仓模式Token到文件")
+        except Exception as e:
+            logger.error(f"保存开平仓模式Token文件失败: {e}")
+    
+    def save_bs_tokens(self):
+        """保存买卖模式Token信息到文件"""
+        try:
+            with open(BS_TOKEN_FILE, 'w', encoding='utf-8') as f:
+                json.dump(self.bs_tokens, f, indent=2)
+            logger.info(f"保存了 {len(self.bs_tokens)} 个买卖模式Token到文件")
+        except Exception as e:
+            logger.error(f"保存买卖模式Token文件失败: {e}")
+    
+    def add_token(self, user_id, token_info, mode="OC"):
+        """
+        添加Token信息
+        
+        参数:
+        - user_id: 用户ID
+        - token_info: Token信息
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)
+        """
         with self._lock:
-            self.tokens[str(user_id)] = token_info
-            self.save_tokens()
+            if mode == "OC":
+                self.oc_tokens[str(user_id)] = token_info
+                self.save_oc_tokens()
+            elif mode == "BS":
+                self.bs_tokens[str(user_id)] = token_info
+                self.save_bs_tokens()
+            else:
+                logger.error(f"不支持的交易模式: {mode}")
     
-    def get_token(self, user_id=None):
-        """获取Token信息"""
+    def get_token(self, user_id=None, mode="OC"):
+        """
+        获取Token信息
+        
+        参数:
+        - user_id: 用户ID，如果为None则返回第一个可用的Token
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)
+        
+        返回:
+        - Token信息或None
+        """
         with self._lock:
             # 重新加载，确保获取最新的Token
             self.load_tokens()
             
+            tokens_dict = self.oc_tokens if mode == "OC" else self.bs_tokens
+            
             if user_id:
-                return self.tokens.get(str(user_id))
+                return tokens_dict.get(str(user_id))
             else:
                 # 如果没有指定用户ID，返回第一个可用的Token
-                if self.tokens:
-                    return list(self.tokens.values())[0]
+                if tokens_dict:
+                    return list(tokens_dict.values())[0]
                 else:
-                    logger.warning("Token字典为空")
+                    logger.warning(f"{mode}模式Token字典为空")
                     return None
     
-    def get_all_tokens(self):
-        """获取所有Token信息"""
+    def get_all_tokens(self, mode="OC"):
+        """
+        获取所有Token信息
+        
+        参数:
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)
+        
+        返回:
+        - Token字典
+        """
         with self._lock:
             # 重新加载，确保获取最新的Token
             self.load_tokens()
-            return self.tokens
+            return self.oc_tokens if mode == "OC" else self.bs_tokens
     
-    def refresh_token(self, user_id, token_info):
-        """刷新Token信息"""
+    def refresh_token(self, user_id, token_info, mode="OC"):
+        """
+        刷新Token信息
+        
+        参数:
+        - user_id: 用户ID
+        - token_info: Token信息
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)
+        """
         with self._lock:
-            self.tokens[str(user_id)] = token_info
-            self.save_tokens()
+            if mode == "OC":
+                self.oc_tokens[str(user_id)] = token_info
+                self.save_oc_tokens()
+            elif mode == "BS":
+                self.bs_tokens[str(user_id)] = token_info
+                self.save_bs_tokens()
+            else:
+                logger.error(f"不支持的交易模式: {mode}")
     
-    def remove_token(self, user_id):
-        """删除Token信息"""
+    def remove_token(self, user_id, mode="OC"):
+        """
+        删除Token信息
+        
+        参数:
+        - user_id: 用户ID
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)
+        """
         with self._lock:
-            if str(user_id) in self.tokens:
-                del self.tokens[str(user_id)]
-                self.save_tokens()
+            if mode == "OC":
+                if str(user_id) in self.oc_tokens:
+                    del self.oc_tokens[str(user_id)]
+                    self.save_oc_tokens()
+            elif mode == "BS":
+                if str(user_id) in self.bs_tokens:
+                    del self.bs_tokens[str(user_id)]
+                    self.save_bs_tokens()
+            else:
+                logger.error(f"不支持的交易模式: {mode}")
     
-    def clear_tokens(self):
-        """清空所有Token信息"""
+    def clear_tokens(self, mode=None):
+        """
+        清空Token信息
+        
+        参数:
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)，如果为None则清空所有
+        """
         with self._lock:
-            self.tokens = {}
-            self.save_tokens()
+            if mode is None or mode == "OC":
+                self.oc_tokens = {}
+                self.save_oc_tokens()
+            
+            if mode is None or mode == "BS":
+                self.bs_tokens = {}
+                self.save_bs_tokens()
     
-    def get_token_count(self):
-        """获取Token数量"""
+    def get_token_count(self, mode=None):
+        """
+        获取Token数量
+        
+        参数:
+        - mode: 交易模式，"OC"(开平仓模式)或"BS"(买卖模式)，如果为None则返回总数
+        
+        返回:
+        - Token数量
+        """
         with self._lock:
-            return len(self.tokens)
+            if mode == "OC":
+                return len(self.oc_tokens)
+            elif mode == "BS":
+                return len(self.bs_tokens)
+            else:
+                return len(self.oc_tokens) + len(self.bs_tokens)
 
 # 全局实例
 token_storage = TokenStorage()

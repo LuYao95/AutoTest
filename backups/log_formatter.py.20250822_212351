@@ -1,0 +1,188 @@
+"""
+自定义日志格式化工具
+"""
+
+import json
+import logging
+import traceback
+from typing import Dict, Any, Optional, List, Union
+from datetime import datetime
+
+class ColoredFormatter(logging.Formatter):
+    """
+    彩色日志格式化器，用于控制台输出
+    """
+    # 颜色代码
+    COLORS = {
+        'DEBUG': '\033[94m',     # 蓝色
+        'INFO': '\033[92m',      # 绿色
+        'WARNING': '\033[93m',   # 黄色
+        'ERROR': '\033[91m',     # 红色
+        'CRITICAL': '\033[91m\033[1m',  # 红色加粗
+        'RESET': '\033[0m'       # 重置
+    }
+
+    def format(self, record):
+        """格式化日志记录"""
+        # 获取原始格式化消息
+        msg = super().format(record)
+        
+        # 添加颜色
+        if record.levelname in self.COLORS:
+            msg = f"{self.COLORS[record.levelname]}{msg}{self.COLORS['RESET']}"
+        
+        return msg
+
+class JsonFormatter(logging.Formatter):
+    """
+    JSON格式日志格式化器，用于文件输出
+    """
+    def __init__(self, fmt=None, datefmt=None, style='%', include_stack_info=False):
+        """
+        初始化JSON格式化器
+        
+        参数:
+        - include_stack_info: 是否包含堆栈信息
+        """
+        super().__init__(fmt, datefmt, style)
+        self.include_stack_info = include_stack_info
+
+    def format(self, record):
+        """格式化日志记录为JSON格式"""
+        # 创建基本日志字典
+        log_dict = {
+            'timestamp': datetime.fromtimestamp(record.created).strftime('%Y-%m-%d %H:%M:%S.%f')[:-3],
+            'level': record.levelname,
+            'logger': record.name,
+            'message': record.getMessage(),
+            'module': record.module,
+            'function': record.funcName,
+            'line': record.lineno,
+            'process_id': record.process,
+            'thread_id': record.thread,
+            'thread_name': record.threadName
+        }
+        
+        # 添加异常信息
+        if record.exc_info:
+            log_dict['exception'] = {
+                'type': record.exc_info[0].__name__,
+                'message': str(record.exc_info[1]),
+                'traceback': traceback.format_exception(*record.exc_info)
+            }
+        
+        # 添加堆栈信息
+        if self.include_stack_info and record.stack_info:
+            log_dict['stack_info'] = record.stack_info
+        
+        # 添加自定义字段
+        if hasattr(record, 'extra') and record.extra:
+            log_dict['extra'] = record.extra
+        
+        # 将字典转换为JSON字符串
+        return json.dumps(log_dict, ensure_ascii=False)
+
+class RequestResponseFormatter(logging.Formatter):
+    """
+    请求响应日志格式化器，专用于API请求日志
+    """
+    def format(self, record):
+        """格式化API请求日志记录"""
+        # 获取原始格式化消息
+        msg = super().format(record)
+        
+        # 添加请求响应信息
+        if hasattr(record, 'request'):
+            req = record.request
+            req_info = f"\nREQUEST: {req.get('method', 'GET')} {req.get('url', '')}"
+            if 'headers' in req:
+                req_info += f"\nHEADERS: {json.dumps(req.get('headers', {}), ensure_ascii=False, indent=2)}"
+            if 'body' in req:
+                req_info += f"\nBODY: {req.get('body', '')}"
+            msg += req_info
+        
+        if hasattr(record, 'response'):
+            resp = record.response
+            resp_info = f"\nRESPONSE: Status {resp.get('status_code', 0)}"
+            if 'headers' in resp:
+                resp_info += f"\nHEADERS: {json.dumps(resp.get('headers', {}), ensure_ascii=False, indent=2)}"
+            if 'body' in resp:
+                resp_info += f"\nBODY: {resp.get('body', '')}"
+            msg += resp_info
+        
+        return msg
+
+def log_request_response(logger, level, message, request=None, response=None, **kwargs):
+    """
+    记录API请求和响应
+    
+    参数:
+    - logger: 日志记录器
+    - level: 日志级别
+    - message: 日志消息
+    - request: 请求信息字典
+    - response: 响应信息字典
+    - kwargs: 其他日志字段
+    """
+    # 创建日志记录
+    record = logging.LogRecord(
+        name=logger.name,
+        level=level,
+        pathname='',
+        lineno=0,
+        msg=message,
+        args=(),
+        exc_info=None
+    )
+    
+    # 添加请求响应信息
+    if request:
+        record.request = request
+    if response:
+        record.response = response
+    
+    # 添加其他字段
+    for key, value in kwargs.items():
+        setattr(record, key, value)
+    
+    # 记录日志
+    logger.handle(record)
+
+def setup_formatters(logger, console_format=None, file_format=None, use_json=False, use_colors=True):
+    """
+    为日志记录器设置格式化器
+    
+    参数:
+    - logger: 日志记录器
+    - console_format: 控制台格式字符串
+    - file_format: 文件格式字符串
+    - use_json: 是否使用JSON格式
+    - use_colors: 是否在控制台使用彩色输出
+    """
+    if not console_format:
+        console_format = '%(asctime)s [%(process)d:%(thread)d] - %(name)s - %(levelname)s - %(message)s'
+    
+    if not file_format:
+        file_format = '%(asctime)s [%(process)d:%(thread)d] - %(name)s - %(levelname)s - %(message)s'
+    
+    # 设置控制台处理器格式
+    for handler in logger.handlers:
+        if isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler):
+            if use_colors:
+                handler.setFormatter(ColoredFormatter(console_format))
+            else:
+                handler.setFormatter(logging.Formatter(console_format))
+        elif isinstance(handler, logging.FileHandler):
+            if use_json:
+                handler.setFormatter(JsonFormatter())
+            else:
+                handler.setFormatter(logging.Formatter(file_format))
+
+# 导出函数和类
+__all__ = [
+    'ColoredFormatter',
+    'JsonFormatter',
+    'RequestResponseFormatter',
+    'log_request_response',
+    'setup_formatters'
+]

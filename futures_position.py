@@ -11,15 +11,11 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 
 # 配置日志
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("futures_position.log"),
-        logging.StreamHandler()
-    ]
-)
-logger = logging.getLogger(__name__)
+# 使用统一日志配置
+from src.utils.direct_logger import get_module_logger
+
+# 获取日志记录器
+logger = get_module_logger("futures_position")
 
 class FuturesPosition:
     """期货持仓管理工具"""
@@ -76,11 +72,24 @@ class FuturesPosition:
         logger.info(f"请求URL: {url}")
         
         try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            logger.debug(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+            
             response = requests.post(url, headers=headers, json=payload, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            logger.debug(f"响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
             
             if response.status_code == 200:
                 result = response.json()
                 logger.info(f"获取持仓列表成功")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
                 
                 # 记录持仓信息
                 if result.get('code') == 200:
@@ -145,21 +154,79 @@ class FuturesPosition:
         logger.info(f"请求URL: {url}")
         
         try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            logger.debug(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+            
             response = requests.post(url, headers=headers, json=payload, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            logger.debug(f"响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
             
             if response.status_code == 200:
                 result = response.json()
                 logger.info("一键全平请求成功")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
                 
                 if result.get('code') == 200:
                     logger.info("一键全平执行成功")
                 else:
+                    # 记录失败时的完整响应信息
                     logger.error(f"一键全平执行失败: {result.get('msg')}")
+                    logger.error(f"失败详情: {json.dumps(result, ensure_ascii=False)}")
+                    
+                    # 记录完整请求和响应信息，便于调试
+                    logger.error(f"请求URL: {url}")
+                    logger.error(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+                    logger.error(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+                    logger.error(f"响应状态码: {response.status_code}")
+                    logger.error(f"完整响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+                    
+                    # 再次检查并记录X-Request头
+                    if 'X-Request' in response.headers:
+                        logger.error(f"X-Request-ID: {response.headers['X-Request']}")
+                    else:
+                        logger.error("响应中没有X-Request头信息")
+                        
+                    # 检查是否有其他可能的请求ID相关头
+                    headers_dict = dict(response.headers)
+                    request_id_headers = [h for h in headers_dict.keys() if 'request' in h.lower() or 'trace' in h.lower() or 'id' in h.lower()]
+                    if request_id_headers:
+                        logger.error(f"可能的请求ID相关头: {request_id_headers}")
+                        for h in request_id_headers:
+                            logger.error(f"{h}: {headers_dict[h]}")
+                    
+                    # 记录完整响应体
+                    logger.error(f"完整响应体: {response.text}")
                 
                 return result
             else:
                 logger.error(f"一键全平请求失败，状态码: {response.status_code}")
                 logger.error(f"错误响应: {response.text}")
+                
+                # 记录完整请求和响应信息，便于调试
+                logger.error(f"请求URL: {url}")
+                logger.error(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+                logger.error(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+                logger.error(f"响应状态码: {response.status_code}")
+                logger.error(f"完整响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+                
+                # 检查是否有X-Request头或其他请求ID相关头
+                headers_dict = dict(response.headers)
+                if 'X-Request' in headers_dict:
+                    logger.error(f"X-Request-ID: {headers_dict['X-Request']}")
+                
+                request_id_headers = [h for h in headers_dict.keys() if 'request' in h.lower() or 'trace' in h.lower() or 'id' in h.lower()]
+                if request_id_headers:
+                    logger.error(f"可能的请求ID相关头: {request_id_headers}")
+                    for h in request_id_headers:
+                        logger.error(f"{h}: {headers_dict[h]}")
+                        
                 return None
                 
         except Exception as e:
@@ -178,18 +245,30 @@ class FuturesPosition:
         - False: 没有持仓
         """
         position_list = self.get_position_list(user_info)
-        if not position_list or position_list.get('code') != 200:
-            logger.error(f"获取持仓列表失败")
+        
+        # 详细记录position_list的内容，帮助调试
+        logger.debug(f"持仓列表响应: {json.dumps(position_list, ensure_ascii=False) if position_list else 'None'}")
+        
+        if not position_list:
+            logger.error(f"获取持仓列表失败: 响应为空")
+            # 如果获取失败，假设有持仓，避免错误下单
+            return True
+            
+        if position_list.get('code') != 200:
+            logger.error(f"获取持仓列表失败: 错误码 {position_list.get('code')}, 错误信息: {position_list.get('msg')}")
             # 如果获取失败，假设有持仓，避免错误下单
             return True
         
         # 直接检查data字段是否为空列表
         data = position_list.get('data', [])
+        logger.debug(f"持仓数据: {json.dumps(data, ensure_ascii=False)}")
         
         # 如果data是列表且长度大于0，说明有持仓
         if isinstance(data, list) and len(data) > 0:
+            logger.info(f"用户有 {len(data)} 个持仓")
             return True
         
+        logger.info("用户没有持仓")
         return False
     
     def _generate_sign(self):

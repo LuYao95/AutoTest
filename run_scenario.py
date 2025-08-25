@@ -12,15 +12,18 @@ from datetime import datetime
 from concurrent_test_scenarios import DEFAULT_SCENARIOS, TestScenario
 
 # 配置日志
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+# 使用统一日志配置
+from src.utils.logger_config import get_logger
+
+# 获取日志记录器
+logger = get_logger(__name__)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
         logging.FileHandler("run_scenario.log"),
         logging.StreamHandler()
     ]
 )
-logger = logging.getLogger(__name__)
+# 已由logger_config导入
+# logger = logging.getLogger(__name__)
 
 def list_scenarios():
     """列出所有可用的测试场景"""

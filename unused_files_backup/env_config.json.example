@@ -1,0 +1,90 @@
+{
+  "current_env": "dev",
+  "dev": {
+    "api_base_urls": {
+      "market": "http://192.168.110.190:32035",
+      "order": "http://192.168.110.81:9080",
+      "user": "http://192.168.110.81:9080",
+      "position": "http://192.168.110.81:9080"
+    },
+    "api_hosts": {
+      "market": "dev.gapi-futures-market.biya.in",
+      "order": "dev.gapi-futures-order.biya.in",
+      "user": "dev.gapi-user.biya.in",
+      "position": "dev.gapi-futures-contract.biya.in"
+    },
+    "db_config": {
+      "mysql": {
+        "host": "192.168.110.81",
+        "port": 13306,
+        "database": "wallet_depot",
+        "user": "root",
+        "password": "biya1234"
+      },
+      "redis": {
+        "host": "192.168.110.81",
+        "port": 16379,
+        "password": "biya1234",
+        "db": 15
+      }
+    }
+  },
+  "test": {
+    "api_base_urls": {
+      "market": "http://test-api.example.com",
+      "order": "http://test-api.example.com",
+      "user": "http://test-api.example.com",
+      "position": "http://test-api.example.com"
+    },
+    "api_hosts": {
+      "market": "test.gapi-futures-market.example.com",
+      "order": "test.gapi-futures-order.example.com",
+      "user": "test.gapi-user.example.com",
+      "position": "test.gapi-futures-contract.example.com"
+    },
+    "db_config": {
+      "mysql": {
+        "host": "test-db.example.com",
+        "port": 3306,
+        "database": "wallet_depot",
+        "user": "test_user",
+        "password": "test_password"
+      },
+      "redis": {
+        "host": "test-redis.example.com",
+        "port": 6379,
+        "password": "test_password",
+        "db": 0
+      }
+    }
+  },
+  "prod": {
+    "api_base_urls": {
+      "market": "https://api.example.com",
+      "order": "https://api.example.com",
+      "user": "https://api.example.com",
+      "position": "https://api.example.com"
+    },
+    "api_hosts": {
+      "market": "gapi-futures-market.example.com",
+      "order": "gapi-futures-order.example.com",
+      "user": "gapi-user.example.com",
+      "position": "gapi-futures-contract.example.com"
+    },
+    "db_config": {
+      "mysql": {
+        "host": "db.example.com",
+        "port": 3306,
+        "database": "wallet_depot",
+        "user": "prod_user",
+        "password": "prod_password"
+      },
+      "redis": {
+        "host": "redis.example.com",
+        "port": 6379,
+        "password": "prod_password",
+        "db": 0
+      }
+    }
+  }
+}

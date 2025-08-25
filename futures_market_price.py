@@ -12,30 +12,31 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 
 # 配置日志
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("futures_market.log"),
-        logging.StreamHandler()
-    ]
-)
-logger = logging.getLogger(__name__)
+# 使用统一日志配置
+from src.utils.direct_logger import get_module_logger
+
+# 导入标的列表配置
+from src.config import get_symbols, get_default_symbol
+
+# 获取日志记录器
+logger = get_module_logger("futures_market_price")
 
 class FuturesMarketPrice:
     """期货行情价格获取工具"""
     
-    def __init__(self, config_file="futures_symbols.json"):
+    def __init__(self):
         """
         初始化期货行情价格获取工具
-        
-        参数:
-        - config_file: 配置文件路径，包含期货标的列表
         """
-        self.config_file = config_file
-        self.symbols = []
-        self.default_symbol = ""
-        self.load_config()
+        # 从配置模块获取标的列表
+        self.symbols = get_symbols()
+        self.default_symbol = get_default_symbol()
+        
+        if not self.symbols:
+            logger.warning("配置中未找到期货标的列表")
+        else:
+            logger.info(f"成功加载 {len(self.symbols)} 个期货标的")
+            logger.info(f"默认期货标的: {self.default_symbol}")
     
     def load_config(self):
         """加载配置文件"""
@@ -89,6 +90,7 @@ class FuturesMarketPrice:
             'byplatform': 'android',
             'device-id': user_info.get('device_id', ''),
             'device-uuid': user_info.get('device_uuid', ''),
+            'host': 'dev.gapi-futures-market.biya.in',  # 添加正确的host头
             'Machine': 'samsung-SM-S9010,14,o',
             'refresh-token': user_info.get('refresh-token', ''),
             'sign': self._generate_sign(),
@@ -101,13 +103,26 @@ class FuturesMarketPrice:
         
         logger.info(f"获取期货行情价格: {symbol}")
         logger.info(f"请求URL: {url}")
+        logger.debug(f"用户信息: Authorization={user_info.get('Authorization', '')[:20]}..., device-id={user_info.get('device_id', '')}, device-uuid={user_info.get('device_uuid', '')}...")
         
         try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            
             response = requests.get(url, headers=headers, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            logger.debug(f"响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
             
             if response.status_code == 200:
                 result = response.json()
                 logger.info(f"行情价格获取成功: {symbol}")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
                 
                 # 记录关键价格信息
                 if result.get('code') == 200:

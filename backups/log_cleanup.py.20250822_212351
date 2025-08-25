@@ -1,0 +1,135 @@
+"""
+日志清理工具
+"""
+
+import os
+import time
+import shutil
+import argparse
+from datetime import datetime, timedelta
+import logging
+
+def setup_logger():
+    """设置日志记录器"""
+    logger = logging.getLogger("log_cleanup")
+    logger.setLevel(logging.INFO)
+    
+    # 创建控制台处理器
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.INFO)
+    
+    # 创建格式化器
+    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+    console_handler.setFormatter(formatter)
+    
+    # 添加处理器到记录器
+    logger.addHandler(console_handler)
+    
+    return logger
+
+def clean_logs(log_dir: str, keep_days: int = 7, archive: bool = False, 
+               archive_dir: str = None, dry_run: bool = False):
+    """
+    清理旧的日志文件
+    
+    参数:
+    - log_dir: 日志目录
+    - keep_days: 保留最近几天的日志
+    - archive: 是否归档而不是删除
+    - archive_dir: 归档目录
+    - dry_run: 如果为True，只显示要删除的文件而不实际删除
+    """
+    logger = setup_logger()
+    
+    if not os.path.exists(log_dir):
+        logger.warning(f"日志目录不存在: {log_dir}")
+        return
+    
+    # 计算截止日期
+    cutoff_date = datetime.now() - timedelta(days=keep_days)
+    cutoff_timestamp = cutoff_date.timestamp()
+    
+    # 如果需要归档，确保归档目录存在
+    if archive and not dry_run:
+        if not archive_dir:
+            archive_dir = os.path.join(log_dir, "archive")
+        
+        if not os.path.exists(archive_dir):
+            os.makedirs(archive_dir)
+    
+    # 统计信息
+    total_files = 0
+    processed_files = 0
+    total_size = 0
+    
+    # 处理日志文件
+    for root, dirs, files in os.walk(log_dir):
+        # 跳过归档目录
+        if archive and root == archive_dir:
+            continue
+        
+        for filename in files:
+            if not filename.endswith(".log") and not filename.endswith(".log.1") and not filename.endswith(".html"):
+                continue
+                
+            total_files += 1
+            file_path = os.path.join(root, filename)
+            
+            try:
+                # 检查文件修改时间
+                file_mod_time = os.path.getmtime(file_path)
+                file_size = os.path.getsize(file_path)
+                
+                if file_mod_time < cutoff_timestamp:
+                    processed_files += 1
+                    total_size += file_size
+                    
+                    if dry_run:
+                        logger.info(f"将处理: {file_path} (大小: {file_size/1024:.2f} KB, 修改时间: {datetime.fromtimestamp(file_mod_time)})")
+                    else:
+                        if archive:
+                            # 创建与原目录结构相同的归档目录
+                            rel_path = os.path.relpath(root, log_dir)
+                            target_dir = os.path.join(archive_dir, rel_path)
+                            
+                            if not os.path.exists(target_dir):
+                                os.makedirs(target_dir)
+                            
+                            # 移动文件到归档目录
+                            target_path = os.path.join(target_dir, filename)
+                            shutil.move(file_path, target_path)
+                            logger.info(f"已归档: {file_path} -> {target_path}")
+                        else:
+                            # 删除文件
+                            os.remove(file_path)
+                            logger.info(f"已删除: {file_path}")
+            except Exception as e:
+                logger.error(f"处理文件 {file_path} 时出错: {e}")
+    
+    # 输出统计信息
+    logger.info(f"总计: {total_files} 个日志文件")
+    logger.info(f"处理: {processed_files} 个日志文件 (总大小: {total_size/1024/1024:.2f} MB)")
+    if dry_run:
+        logger.info("这是演习模式，未实际删除或归档任何文件")
+
+def main():
+    """主函数"""
+    parser = argparse.ArgumentParser(description="清理旧的日志文件")
+    parser.add_argument("--log-dir", default="logs", help="日志目录路径")
+    parser.add_argument("--keep-days", type=int, default=7, help="保留最近几天的日志")
+    parser.add_argument("--archive", action="store_true", help="归档而不是删除旧日志")
+    parser.add_argument("--archive-dir", help="归档目录路径")
+    parser.add_argument("--dry-run", action="store_true", help="演习模式，不实际删除文件")
+    
+    args = parser.parse_args()
+    
+    clean_logs(
+        log_dir=args.log_dir,
+        keep_days=args.keep_days,
+        archive=args.archive,
+        archive_dir=args.archive_dir,
+        dry_run=args.dry_run
+    )
+
+if __name__ == "__main__":
+    main()

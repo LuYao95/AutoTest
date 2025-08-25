@@ -12,18 +12,15 @@ TEST_CONFIG = {
     TEST_MODE_PERFORMANCE: {
         "wait_time_min": 1,           # 最小等待时间（秒）
         "wait_time_max": 5,           # 最大等待时间（秒）
-        "immediate_close": True,      # 是否立即全平
+        "close_delay": 1,             # 下单后等待多少秒执行全平（秒）
         "max_symbols_per_order": 5,   # 每次下单最多标的数量
     },
     
     # 疲劳测试配置
     TEST_MODE_FATIGUE: {
-        # 持仓时间分布（权重总和应为100）
+        # 测试用固定持仓时间（5秒）
         "holding_time_distribution": [
-            {"time_range": (60, 300),      "weight": 40},  # 1-5分钟，40%概率
-            {"time_range": (300, 1800),    "weight": 30},  # 5-30分钟，30%概率
-            {"time_range": (1800, 3600),   "weight": 20},  # 30分钟-1小时，20%概率
-            {"time_range": (3600, 10800),  "weight": 10},  # 1-3小时，10%概率
+            {"time_range": (5, 5),      "weight": 100},  # 固定5秒，方便测试
         ],
         "max_symbols_per_order": 3,   # 每次下单最多标的数量
     }
@@ -42,20 +39,24 @@ DEFAULT_CONFIG = {
 SYMBOLS_CONFIG = {
     "default_symbol": "GC2512",
     "symbols": [
-        "GC2512",
-        "SI2512",
         "CL2512",
-        "HG2512",
-        "PA2512",
-        "ES2512",
-        "NQ2512",
-        "YM2512",
-        "RTY2512",
         "EMD2512",
-        "ZC2512",
-        "ZW2512",
-        "ZS2512",
+        "ES2512",
+        "GC2512",
+        "HG2512",
         "KE2512",
-        "ZM2512"
+        "MGBP2509",
+        "NK2509",
+        "NQ2512",
+        "PA2512",
+        "RTY2512",
+        "SI2512",
+        "VIX2512",
+        "YM2512",
+        "ZC2512",
+        "ZF2509",
+        "ZM2512",
+        "ZS2512",
+        "ZW2512"
     ]
 }

@@ -11,30 +11,33 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 
 # 配置日志
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("futures_order.log"),
-        logging.StreamHandler()
-    ]
-)
-logger = logging.getLogger(__name__)
+# 使用统一日志配置
+from src.utils.direct_logger import get_module_logger
+
+# 获取日志记录器
+logger = get_module_logger("futures_order")
+
+
+
+# 从src.config导入价格步长配置
+from src.config import SYMBOL_CONFIG, get_symbol_config, get_symbols, get_default_symbol
+
 
 class FuturesOrder:
     """期货下单工具"""
     
-    def __init__(self, config_file="futures_symbols.json"):
+    def __init__(self):
         """
         初始化期货下单工具
-        
-        参数:
-        - config_file: 配置文件路径，包含期货标的列表
         """
-        self.config_file = config_file
-        self.symbols = []
-        self.default_symbol = ""
-        self.load_config()
+        # 从配置模块获取标的列表
+        self.symbols = get_symbols()
+        self.default_symbol = get_default_symbol()
+        
+        if not self.symbols:
+            logger.warning("配置中未找到期货标的列表")
+        else:
+            logger.info(f"成功加载 {len(self.symbols)} 个期货标的")
         
     def load_config(self):
         """加载配置文件"""
@@ -56,7 +59,7 @@ class FuturesOrder:
             self.default_symbol = "GC2512"
     
     def place_order(self, user_info, market_data=None, symbol=None, 
-                   trade_type="OL", order_type="LMT", quantity=1, 
+                   trade_type=None, order_type="LMT", quantity=1, 
                    price=None, time_in_force="DAY", mode="OC", client_order_id=None):
         """
         下单
@@ -65,17 +68,38 @@ class FuturesOrder:
         - user_info: 用户认证信息，包含token等
         - market_data: 行情数据，如果提供则从中获取价格
         - symbol: 期货标的，如果为None则使用默认标的或随机选择一个
-        - trade_type: 交易类型，OL(开多)、OS(开空)、CL(平多)、CS(平空)
+        - trade_type: 交易类型
+            OC模式: OL(开多)、OS(开空)、CL(平多)、CS(平空)
+            BS模式: B(买入)、S(卖出)
         - order_type: 订单类型，LMT(限价单)或MKT(市价单)
         - quantity: 数量
         - price: 价格，如果为None且order_type为LMT，则从market_data获取
         - time_in_force: 有效期，DAY(当日有效)、GTC(撤单前有效)、IOC(立即成交否则撤销)、FOK(全部成交否则撤销)
-        - mode: 模式，OC(开平仓模式)
+        - mode: 模式，OC(开平仓模式)或BS(买卖模式)
         - client_order_id: 客户端订单ID，如果为None则自动生成
         
         返回:
         - 下单结果字典或None（如果请求失败）
         """
+        # 验证交易模式和交易类型的匹配
+        if mode == "OC" and trade_type not in ["OL", "OS", "CL", "CS"]:
+            logger.error(f"开平仓模式下交易类型必须是OL、OS、CL或CS，当前为: {trade_type}")
+            return None
+        elif mode == "BS" and trade_type not in ["B", "S"]:
+            logger.error(f"买卖模式下交易类型必须是B或S，当前为: {trade_type}")
+            return None
+            
+        # 如果未指定交易类型，则根据模式设置默认值
+        if not trade_type:
+            if mode == "OC":
+                trade_type = "OL"  # 默认开多
+                logger.info(f"未指定交易类型，开平仓模式下默认使用OL(开多)")
+            elif mode == "BS":
+                trade_type = "B"  # 默认买入
+                logger.info(f"未指定交易类型，买卖模式下默认使用B(买入)")
+            else:
+                logger.error(f"不支持的交易模式: {mode}")
+                return None
         if not symbol:
             if self.default_symbol:
                 symbol = self.default_symbol
@@ -93,13 +117,33 @@ class FuturesOrder:
         if order_type == "LMT" and price is None:
             if market_data and market_data.get('data', {}).get('lastPrice'):
                 # 从行情数据获取最新价
-                last_price = market_data['data']['lastPrice']
-                # 买入略低于最新价，卖出略高于最新价，模拟真实交易
-                price_offset = float(market_data['data'].get('priceOffset', '0.1'))
-                if trade_type in ["OL", "CS"]:  # 开多或平空(买入)
-                    price = last_price - price_offset
-                else:  # 开空或平多(卖出)
-                    price = last_price + price_offset
+                last_price = float(market_data['data']['lastPrice'])
+                
+                # 买入略低于最新价+1，卖出略高于最新价+1，确保订单成交
+                # 根据标的获取合适的价格偏移量和步长
+                # 使用已导入的SYMBOL_CONFIG
+                symbol_cfg = SYMBOL_CONFIG.get(symbol, {"step": 0.1, "offset": 0.1})
+                price_offset = symbol_cfg["offset"]
+                price_step = symbol_cfg["step"]
+                
+                # 记录价格计算过程
+                logger.info(f"价格计算 - 标的: {symbol}, 最新价: {last_price}, 价格偏移: {price_offset}, 步长: {price_step}")
+                
+                # 根据不同模式和交易类型确定价格
+                if mode == "OC":
+                    if trade_type in ["OL", "CS"]:  # 开多或平空(买入)
+                        raw_price = last_price + 1  # 买入价格 = 行情价格+1
+                    else:  # 开空或平多(卖出)
+                        raw_price = last_price - 1  # 卖出价格 = 行情价格-1
+                elif mode == "BS":
+                    if trade_type == "B":  # 买入
+                        raw_price = last_price + 1  # 买入价格 = 行情价格+1
+                    else:  # 卖出
+                        raw_price = last_price - 1  # 卖出价格 = 行情价格-1
+                
+                # 确保价格符合步长要求
+                price = round(raw_price / price_step) * price_step
+                logger.info(f"价格调整 - 原始价格: {raw_price}, 调整后价格: {price}")
                 logger.info(f"从行情数据获取价格: {price} (最新价: {last_price})")
             else:
                 logger.error("限价单需要指定价格或提供行情数据")
@@ -148,11 +192,24 @@ class FuturesOrder:
         logger.info(f"请求体: {json.dumps(payload)}")
         
         try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            logger.debug(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+            
             response = requests.post(url, headers=headers, json=payload, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            logger.debug(f"响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
             
             if response.status_code == 200:
                 result = response.json()
                 logger.info(f"下单成功: {symbol} {trade_type} {order_type}")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
                 
                 # 记录订单信息
                 if result.get('code') == 200:
@@ -229,11 +286,23 @@ class FuturesOrder:
         logger.info(f"请求URL: {url}")
         
         try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            
             response = requests.post(url, headers=headers, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            logger.debug(f"响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
             
             if response.status_code == 200:
                 result = response.json()
                 logger.info(f"撤单成功: {symbol} 订单ID: {order_id}")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
                 return result
             else:
                 logger.error(f"撤单失败，状态码: {response.status_code}")
@@ -354,11 +423,23 @@ class FuturesOrder:
         logger.info(f"请求URL: {url}")
         
         try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            
             response = requests.get(url, headers=headers, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            logger.debug(f"响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
             
             if response.status_code == 200:
                 result = response.json()
                 logger.info(f"持仓信息获取成功")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
                 
                 # 记录持仓信息
                 if result.get('code') == 200:
@@ -385,6 +466,132 @@ class FuturesOrder:
         """生成签名"""
         # 这里使用示例中的固定签名，实际应用中应该根据规则动态生成
         return f"{random.randint(1000000000, 9999999999):X}"
+        
+    def cancel_all_orders(self, user_info):
+        """
+        撤销全部订单
+        
+        参数:
+        - user_info: 用户认证信息，包含token等
+        
+        返回:
+        - 撤销结果字典或None（如果请求失败）
+        """
+        if not user_info or not user_info.get('Authorization'):
+            logger.error("缺少用户认证信息")
+            return None
+        
+        # 构建请求头
+        headers = {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Accept': '*/*',
+            'AppVersionName': '2.8.700',
+            'Authorization': user_info.get('Authorization', ''),
+            'byplatform': 'android',
+            'device-id': user_info.get('device_id', ''),
+            'device-uuid': user_info.get('device_uuid', ''),
+            'host': 'dev.gapi-futures-order.biya.in',
+            'Machine': 'samsung-SM-S9010,14,o',
+            'refresh-token': user_info.get('refresh-token', ''),
+            'sign': self._generate_sign(),
+            'timestamp': str(int(time.time() * 1000)),
+            'User-Agent': 'android(14)'
+        }
+        
+        # 构建请求体 - type=2表示撤销全部订单
+        payload = {
+            "type": 2,
+            "order_id": ""
+        }
+        
+        # 构建请求URL
+        url = "http://192.168.110.81:9080/api/v1/order/cancelOrder?lang=zh-cn&language=zh-cn"
+        
+        logger.info("撤销全部订单")
+        logger.info(f"请求URL: {url}")
+        
+        try:
+            # 记录完整的请求信息
+            logger.debug(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+            logger.debug(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+            
+            response = requests.post(url, headers=headers, json=payload, timeout=10)
+            
+            # 记录响应信息
+            logger.debug(f"响应状态码: {response.status_code}")
+            headers_dict = dict(response.headers)
+            logger.debug(f"响应头: {json.dumps(headers_dict, ensure_ascii=False)}")
+            
+            # 特别记录X-Request头
+            if 'X-Request' in response.headers:
+                logger.info(f"X-Request: {response.headers['X-Request']}")
+            
+            # 检查是否有其他可能的请求ID相关头
+            request_id_headers = [h for h in headers_dict.keys() if 'request' in h.lower() or 'trace' in h.lower() or 'id' in h.lower()]
+            if request_id_headers:
+                logger.info(f"可能的请求ID相关头: {request_id_headers}")
+                for h in request_id_headers:
+                    logger.info(f"{h}: {headers_dict[h]}")
+            
+            if response.status_code == 200:
+                result = response.json()
+                logger.info("撤销全部订单请求成功")
+                logger.debug(f"响应体: {json.dumps(result, ensure_ascii=False)}")
+                
+                if result.get('code') == 200:
+                    if result.get('data') is True:
+                        logger.info("撤销全部订单成功")
+                    else:
+                        logger.info(f"撤销全部订单API返回成功，但可能没有订单需要撤销: {result}")
+                    return result
+                else:
+                    logger.error(f"撤销全部订单失败: {result.get('msg')}")
+                    logger.error(f"失败详情: {json.dumps(result, ensure_ascii=False)}")
+                    
+                    # 记录完整请求和响应信息，便于调试
+                    logger.error(f"请求URL: {url}")
+                    logger.error(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+                    logger.error(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+                    logger.error(f"响应状态码: {response.status_code}")
+                    logger.error(f"完整响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+                    
+                    # 再次检查并记录X-Request头
+                    if 'X-Request' in response.headers:
+                        logger.error(f"X-Request-ID: {response.headers['X-Request']}")
+                    else:
+                        logger.error("响应中没有X-Request头信息")
+                    
+                    # 记录完整响应体
+                    logger.error(f"完整响应体: {response.text}")
+                    
+                    return result
+            else:
+                logger.error(f"撤销全部订单请求失败，状态码: {response.status_code}")
+                logger.error(f"错误响应: {response.text}")
+                
+                # 记录完整请求和响应信息，便于调试
+                logger.error(f"请求URL: {url}")
+                logger.error(f"请求头: {json.dumps(headers, ensure_ascii=False)}")
+                logger.error(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
+                logger.error(f"响应状态码: {response.status_code}")
+                logger.error(f"完整响应头: {json.dumps(dict(response.headers), ensure_ascii=False)}")
+                
+                # 检查是否有X-Request头或其他请求ID相关头
+                headers_dict = dict(response.headers)
+                if 'X-Request' in headers_dict:
+                    logger.error(f"X-Request-ID: {headers_dict['X-Request']}")
+                
+                request_id_headers = [h for h in headers_dict.keys() if 'request' in h.lower() or 'trace' in h.lower() or 'id' in h.lower()]
+                if request_id_headers:
+                    logger.error(f"可能的请求ID相关头: {request_id_headers}")
+                    for h in request_id_headers:
+                        logger.error(f"{h}: {headers_dict[h]}")
+                
+                return None
+                
+        except Exception as e:
+            logger.error(f"撤销全部订单异常: {e}")
+            return None
 
 def test_futures_order():
     """测试期货下单"""

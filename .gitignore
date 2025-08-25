@@ -1,7 +1,32 @@
-/futures_test_concurrent_20250821_205649.html
-/futures_test_concurrent_20250821_205724.html
-/futures_test_concurrent_20250821_205745.html
-/futures_test_concurrent_20250821_205849.html
-/futures_test_concurrent_20250821_205922.html
-/futures_test_concurrent_20250821_210108.html
-/futures_test_concurrent_20250821_210426.html
+# 环境配置文件（包含敏感信息）
+env_config.json
+
+# 用户凭证文件（包含敏感信息）
+oc_user_credentials.json
+bs_user_credentials.json
+
+# 用户Token文件（包含敏感信息）
+oc_user_tokens.json
+bs_user_tokens.json
+
+# 日志文件
+*.log
+
+# Python缓存文件
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 虚拟环境
+venv/
+env/
+ENV/
+
+# IDE文件
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 测试报告
+futures_test_*.html

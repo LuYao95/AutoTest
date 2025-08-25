@@ -16,9 +16,10 @@ class LoginUser:
 
 
     def get_token(self,email,pwd):
+        # 创建一个新的请求实例，确保不会影响全局headers
         http_requests = HttpRequests(
             base_url=self.base_url,
-            headers=self.headers
+            headers=self.headers.copy()  # 使用headers的副本而不是引用
         )
         json_data = {"email":email}
         encrypted_parameters = encryption_parameter_for_go(json_data)
@@ -37,7 +38,23 @@ class LoginUser:
 
             json_data = {"password":pwd,"email":email,"code":value}
             encrypted_parameters = encryption_parameter_for_go(json_data)
-            response = http_requests.post('/api/nt/v1/login/emailV2?lang=zh-cn&language=zh-cn', json=encrypted_parameters)
+            
+            # 创建新的headers字典，确保它不包含任何认证信息
+            clean_headers = self.headers.copy()
+            # 确保没有认证信息
+            if 'Authorization' in clean_headers:
+                clean_headers.pop('Authorization')
+            if 'refresh-token' in clean_headers:
+                clean_headers.pop('refresh-token')
+                
+            # 使用干净的headers创建新的请求实例
+            login_requests = HttpRequests(
+                base_url=self.base_url,
+                headers=clean_headers
+            )
+            
+            # 使用新的请求实例发送登录请求
+            response = login_requests.post('/api/nt/v1/login/emailV2?lang=zh-cn&language=zh-cn', json=encrypted_parameters)
             if response:
                 print(response.text)
                 data=response.json()
@@ -52,31 +69,35 @@ class LoginUser:
                     print(f"❌ 登录响应中缺少access_token: {data}")
                     raise Exception("登录响应中缺少access_token")
                 
+                # 创建返回的token信息字典，而不是修改全局headers
+                token_info = {}
+                
                 if str(data["data"]["access_token"]).strip():
-                    # headers["Authorization"] = data["data"]["access_token"]
-                    http_requests.headers["Authorization"] = "Bearer " + data["data"]["access_token"]
+                    token_info["Authorization"] = "Bearer " + data["data"]["access_token"]
+                    
                 if str(data["data"].get("refresh_token", "")).strip():
-                    # headers["refresh-token"] = data["data"]["refresh_token"]
-                    http_requests.headers["refresh-token"] = data["data"]["refresh_token"]
+                    token_info["refresh_token"] = data["data"]["refresh_token"]
                 else:
                     print("⚠️ 登录响应中没有refresh_token，使用默认值")
-                    http_requests.headers["refresh-token"] = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NTUzNDM0OTcsImlhdCI6MTc1Mjc1MTQ5NywianRpIjoiZGUwZWQ4NDUtM2M4YS00Yjk3LWFlMTctZGZlZTgxZTgwODc1In0.ZZvkf_hXfLddKrtttpjiDH0uJa9XO9EgT2IDEWSuVoI"
+                    token_info["refresh_token"] = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NTUzNDM0OTcsImlhdCI6MTc1Mjc1MTQ5NywianRpIjoiZGUwZWQ4NDUtM2M4YS00Yjk3LWFlMTctZGZlZTgxZTgwODc1In0.ZZvkf_hXfLddKrtttpjiDH0uJa9XO9EgT2IDEWSuVoI"
                 
                 if str(data["data"].get("device_id", "")).strip():
-                    http_requests.headers["device-id"] = str(data["data"]["device_id"])
+                    token_info["device_id"] = str(data["data"]["device_id"])
                 else:
                     print("⚠️ 登录响应中没有device_id，使用默认值")
-                    http_requests.headers["device-id"] = "1074735451"
+                    token_info["device_id"] = "1074735451"
                 
-                http_requests.base_url='http://192.168.110.81:9080'
-                http_requests.headers["host"] = 'dev.gapi-asset-isolation.biya.in'
-                http_requests.headers["device-uuid"] = generate_secure_device_uuid()
-                response = http_requests.post('/api/v1/asset/shares/holding/list')
+                # 生成随机设备UUID
+                device_uuid = generate_secure_device_uuid()
+                
+                # 添加设备UUID到token信息
+                token_info["device_uuid"] = device_uuid
+                
                 print("========================================================================================================================")
-                print(http_requests.headers)
-                if response:
-                    print(response.text)
-                    return {"Authorization":http_requests.headers["Authorization"],"refresh-token":http_requests.headers["refresh-token"],"device_id":http_requests.headers["device-id"],"device_uuid":http_requests.headers["device-uuid"]}
+                print(f"Token信息已准备好: {token_info}")
+                
+                # 返回token信息
+                return token_info
                     # json_data = {"quantity":1,"slip_percent":0.0,"symbol":"MSFT","security_name":"微软","symbol_type":1,"is_marginable":"yes","side":"BUY","time_in_force":"DAY","currency":"USD","order_type":"LMT","limit_price":423.99,"outside_rth":"2"}
                     # http_requests.base_url = 'http://192.168.110.81:9080'
                     # http_requests.headers["host"] = "dev.common-order.biya.in"
