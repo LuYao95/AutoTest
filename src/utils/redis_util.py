@@ -1,135 +1,125 @@
-# -*- coding: utf-8 -*-
 """
 Redis工具类
 """
 
 import redis
 import logging
-from src.utils.logger_config import get_logger
-
-# 获取日志记录器
-logger = get_logger(__name__)
-import time
-
-# 导入环境配置
-from src.config.env_config import get_db_config
 
 # 配置日志
 logger = logging.getLogger(__name__)
 
-class RedisUtil:
+class RedisHelper:
     """Redis工具类"""
     
-    def __init__(self, decode_responses=True):
+    def __init__(self, host='192.168.110.81', port=16379, password='biya1234', db=15, decode_responses=True):
         """
-        初始化Redis连接
+        初始化 RedisHelper 对象
         
         参数:
-        - decode_responses: 是否自动解码响应，默认True
-        """
-        # 获取Redis配置
-        redis_config = get_db_config('redis')
-        
-        # 创建Redis连接
-        self.redis = redis.Redis(
-            host=redis_config.get('host'),
-            port=redis_config.get('port'),
-            password=redis_config.get('password'),
-            db=redis_config.get('db', 0),
-            decode_responses=decode_responses
-        )
-        logger.debug(f"Redis连接已创建: {redis_config.get('host')}:{redis_config.get('port')}")
-    
-    def get(self, key):
-        """
-        获取键值
-        
-        参数:
-        - key: 键名
-        
-        返回:
-        - 键值，如果不存在则返回None
+        - host: Redis服务地址，默认'192.168.110.81'
+        - port: Redis服务端口，默认16379
+        - password: Redis密码，默认'biya1234'
+        - db: 默认连接的数据库索引，默认15
+        - decode_responses: 是否解码返回的值为字符串，默认True
         """
         try:
-            value = self.redis.get(key)
-            logger.debug(f"Redis GET: {key} = {value}")
-            return value
+            self.redis_client = redis.Redis(
+                host=host,
+                port=port,
+                password=password,
+                db=db,
+                decode_responses=decode_responses
+            )
+            # 测试连接
+            if self.redis_client.ping():
+                logger.info("成功连接到Redis")
         except Exception as e:
-            logger.error(f"Redis GET异常: {key}, {e}")
+            logger.error(f"无法连接到Redis: {e}")
+            raise ConnectionError(f"无法连接到Redis: {e}")
+    
+    def set_key(self, key, value, ex=None):
+        """
+        设置键值对
+        
+        参数:
+        - key: 键
+        - value: 值
+        - ex: 过期时间（秒），默认None
+        
+        返回:
+        - True/False
+        """
+        try:
+            return self.redis_client.set(key, value, ex=ex)
+        except Exception as e:
+            logger.error(f"设置键值失败: {e}")
+            return False
+    
+    def get_key(self, key):
+        """
+        获取指定键的值
+        
+        参数:
+        - key: 键
+        
+        返回:
+        - 值或None
+        """
+        try:
+            return self.redis_client.get(key)
+        except Exception as e:
+            logger.error(f"获取键值失败: {e}")
             return None
     
-    def set(self, key, value, expire=None):
+    def delete_key(self, key):
         """
-        设置键值
+        删除指定键
         
         参数:
-        - key: 键名
-        - value: 键值
-        - expire: 过期时间（秒），如果为None则不设置过期时间
+        - key: 键
         
         返回:
-        - 成功返回True，失败返回False
+        - 删除的键数量
         """
         try:
-            result = self.redis.set(key, value, ex=expire)
-            logger.debug(f"Redis SET: {key} = {value}, expire={expire}, result={result}")
-            return result
+            return self.redis_client.delete(key)
         except Exception as e:
-            logger.error(f"Redis SET异常: {key}, {value}, {e}")
-            return False
+            logger.error(f"删除键失败: {e}")
+            return 0
     
-    def delete(self, key):
+    def get_all_keys(self, pattern='*'):
         """
-        删除键
+        获取所有符合模式的键
         
         参数:
-        - key: 键名
+        - pattern: 键模式，默认'*'
         
         返回:
-        - 成功返回True，失败返回False
+        - 键列表
         """
         try:
-            result = self.redis.delete(key)
-            logger.debug(f"Redis DELETE: {key}, result={result}")
-            return result > 0
+            return self.redis_client.keys(pattern)
         except Exception as e:
-            logger.error(f"Redis DELETE异常: {key}, {e}")
-            return False
+            logger.error(f"获取键失败: {e}")
+            return []
     
-    def exists(self, key):
+    def switch_db(self, db_index):
         """
-        检查键是否存在
+        切换数据库
         
         参数:
-        - key: 键名
-        
-        返回:
-        - 存在返回True，不存在返回False
+        - db_index: 数据库索引
         """
         try:
-            result = self.redis.exists(key)
-            logger.debug(f"Redis EXISTS: {key}, result={result}")
-            return result > 0
+            self.redis_client.select(db_index)
+            logger.info(f"已切换到数据库 {db_index}")
         except Exception as e:
-            logger.error(f"Redis EXISTS异常: {key}, {e}")
-            return False
+            logger.error(f"切换数据库失败: {e}")
     
-    def wait_for_key(self, key, timeout=60, interval=1):
-        """
-        等待键出现
-        
-        参数:
-        - key: 键名
-        - timeout: 超时时间（秒）
-        - interval: 检查间隔（秒）
-        
-        返回:
-        - 键值，如果超时则返回None
-        """
-        start_time = time.time()
-        while time.time() - start_time < timeout:
-            if self.exists(key):
-                return self.get(key)
-            time.sleep(interval)
-        logger.warning(f"等待键超时: {key}, timeout={timeout}")
-        return None
+    def close(self):
+        """关闭连接"""
+        try:
+            self.redis_client.close()
+            logger.info("Redis连接已关闭")
+        except Exception as e:
+            logger.error(f"关闭连接失败: {e}")
